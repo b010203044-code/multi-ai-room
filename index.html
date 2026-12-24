@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>多 AI 聊天室</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b0b0b);--ink:light-dark(#111,#f2f2f2);--mut:light-dark(#666,#9a9a9a);--line:light-dark(#e4e4e4,#262626);--mint:#b8f5d0;--card:light-dark(#f6f6f6,#161616)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,"PingFang TC","Noto Sans TC",system-ui,sans-serif;overflow-x:clip;display:flex;flex-direction:column;height:100dvh}
+header{background:var(--mint);color:#111;padding:14px 16px;display:flex;align-items:center;gap:10px}
+h1{font:700 26px/1.05 "Space Grotesk",Inter,sans-serif;margin:0;flex:1}
+header small{display:block;font:400 13px Inter,sans-serif;margin-top:4px}
+button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid #111;background:#111;color:#fff;cursor:pointer}
+button.ghost{background:transparent;color:inherit;border-color:currentColor}
+button:disabled{opacity:.4}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #1aa064;outline-offset:2px}
+#log{flex:1;overflow-y:auto;padding:16px;max-width:860px;width:100%;margin:0 auto}
+.msg{margin:0 0 14px;padding:10px 14px;border-radius:14px;background:var(--card);border-left:4px solid var(--c,#999);white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.me{background:#111;color:#fff;border-left-color:var(--mint);margin-left:15%}
+:root[data-theme=dark] .msg.me{background:#1f1f1f}
+.who{font-weight:600;font-size:13px;color:var(--c,var(--mut));margin-bottom:2px;display:flex;justify-content:space-between;gap:8px}
+.me .who{color:var(--mint)}
+.cost{font-weight:400;color:var(--mut)}
+.typing{color:var(--mut);font-size:14px;margin:0 0 14px}
+form{border-top:1px solid var(--line);padding:10px 12px calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;max-width:860px;width:100%;margin:0 auto}
+textarea,input,select{font:16px Inter,"PingFang TC",sans-serif;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--bg);color:var(--ink);width:100%}
+textarea{resize:none;height:48px;flex:1}
+#set{position:fixed;inset:0;background:var(--bg);overflow-y:auto;padding:16px;display:none;z-index:5}
+#set.open{display:block}
+#set section{max-width:640px;margin:0 auto}
+#set h2{font:700 22px "Space Grotesk",sans-serif;margin:8px 0 12px}
+label{display:block;font-weight:600;font-size:14px;margin:14px 0 6px}
+.row{display:grid;grid-template-columns:44px minmax(0,1fr) minmax(0,2fr) 44px;gap:6px;align-items:center;margin-bottom:6px}
+.row input[type=checkbox]{width:24px;height:24px;justify-self:center}
+.hint{color:var(--mut);font-size:13px;margin:6px 0}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+#spent{font-size:13px}
+.empty{color:var(--mut);text-align:center;margin-top:18vh}
+.empty b{display:block;font:700 30px/1.1 "Space Grotesk",sans-serif;color:var(--ink);margin-bottom:10px}
+@media (prefers-reduced-motion:no-preference){.msg{animation:in .2s ease-out}@keyframes in{from{opacity:0;transform:translateY(4px)}}}
+</style>
+</head>
+<body>
+<header>
+  <h1>多 AI 聊天室<small id="spent">本次花費 US$0.0000</small></h1>
+  <button class="ghost" id="openSet" type="button">設定</button>
+</header>
+
+<main id="log"></main>
+
+<form id="f">
+  <textarea id="q" placeholder="問大家一個問題，或打 @Muse 只問一個" aria-label="訊息"></textarea>
+  <button id="send">送出</button>
+  <button class="ghost" id="stop" type="button" hidden>停</button>
+</form>
+
+<div id="set" role="dialog" aria-label="設定">
+<section>
+  <h2>設定</h2>
+  <label for="key">OpenRouter 金鑰</label>
+  <input id="key" type="password" autocomplete="off" placeholder="sk-or-...">
+  <p class="hint">金鑰只存在這台裝置的瀏覽器裡，網頁直接拿它去 OpenRouter 叫 AI。</p>
+
+  <label for="mode">回答方式</label>
+  <select id="mode">
+    <option value="seq">輪流討論：一個接一個，後面的會看到前面說什麼</option>
+    <option value="par">各自回答，最後總結</option>
+  </select>
+
+  <label for="rounds">討論幾輪（輪流討論用）</label>
+  <select id="rounds"><option>1</option><option>2</option><option>3</option></select>
+
+  <label>參加的 AI（勾選、名字、OpenRouter 模型代號）</label>
+  <div id="models"></div>
+  <div class="bar" style="margin-top:6px">
+    <button class="ghost" id="addM" type="button">加一個 AI</button>
+    <button class="ghost" id="freeM" type="button">換成免費模型</button>
+    <button class="ghost" id="paidM" type="button">換成 Muse 等付費模型</button>
+  </div>
+  <p class="hint">免費模型不用儲值，但每天約 50 次請求（問大家一次約 3–4 次）。Muse、Claude、GPT 沒有免費版。</p>
+  <p class="hint">模型代號在 openrouter.ai 各模型頁面上，例如 meta/muse-spark-1.3。名字用來 @ 點名。</p>
+
+  <label for="sys">給大家的共同說明</label>
+  <textarea id="sys" style="height:110px"></textarea>
+
+  <div class="bar">
+    <button id="done" type="button">完成</button>
+    <button class="ghost" id="copy" type="button">複製對話</button>
+    <button class="ghost" id="clear" type="button">清空對話</button>
+  </div>
+  <p class="hint" id="note"></p>
+</section>
+</div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const COLORS = ['#1aa064','#d6127e','#2b6fd6','#c77700','#7a4fd1','#0f8a8a'];
+const DEF = {
+  key: '', mode: 'seq', rounds: '1',
+  sys: '你們幾個 AI 在同一個群組裡跟 Harry 一起討論。用繁體中文，口語、簡短（150 字內）。可以同意或反駁前面的 AI，提到對方時直接叫名字。不要重複別人講過的。',
+  models: null
+};;
+const PAID = [
+  { on: true, name: 'Muse', id: 'meta/muse-spark-1.3' },
+  { on: true, name: 'Claude', id: 'anthropic/claude-haiku-5.5' },
+  { on: true, name: 'GPT', id: 'openai/gpt-6.1-terra' },
+  { on: false, name: 'Gemini', id: 'google/gemini-helium' }
+];
+const FREE = [
+  { on: true, name: 'Nemotron', id: 'nvidia/nemotron-3-ultra-550b-a55b:free' },
+  { on: true, name: 'GLM', id: 'z-ai/glm-5.3:free' },
+  { on: true, name: 'Intellect', id: 'prime-intellect/intellect-4:free' }
+];
+const load = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+let cfg = Object.assign({}, DEF, load('mai.cfg', {}));
+if (!Array.isArray(cfg.models)) cfg.models = FREE.map(m => ({ ...m }));
+let log = load('mai.log', []);
+let spent = 0, ctrl = null;
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const colorOf = name => { const i = cfg.models.findIndex(m => m.name === name); return COLORS[(i < 0 ? 0 : i) % COLORS.length]; };
+
+function render() {
+  const el = $('log');
+  if (!log.length) {
+    el.innerHTML = '<div class="empty"><b>問一個問題，大家一起回</b>先到「設定」貼上 OpenRouter 金鑰。<br>打 @名字 可以只問一個 AI。</div>';
+    return;
+  }
+  el.innerHTML = log.map(m => m.who === 'me'
+    ? `<div class="msg me"><div class="who">你</div>${esc(m.text)}</div>`
+    : `<div class="msg" style="--c:${colorOf(m.who)}"><div class="who"><span>${esc(m.who)}</span><span class="cost">${m.cost != null ? 'US$' + m.cost.toFixed(4) : ''}</span></div>${esc(m.text)}</div>`
+  ).join('') + '<div id="typing" class="typing"></div>';
+  el.scrollTop = el.scrollHeight;
+}
+function typing(t) { const e = $('typing'); if (e) { e.textContent = t || ''; $('log').scrollTop = $('log').scrollHeight; } }
+function push(m) { log.push(m); save('mai.log', log.slice(-200)); render(); }
+
+function transcript() {
+  return log.slice(-30).map(m => `【${m.who === 'me' ? 'Harry' : m.who}】${m.text}`).join('\n\n');
+}
+
+async function ask(model, sys, user) {
+  const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST', signal: ctrl.signal,
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.key, 'X-Title': 'Multi AI Room' },
+    body: JSON.stringify({ model, max_tokens: 600, usage: { include: true },
+      messages: [{ role: 'system', content: sys }, { role: 'user', content: user }] })
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error?.message || ('HTTP ' + r.status));
+  const cost = Number(j.usage?.cost) || 0;
+  spent += cost; $('spent').textContent = '本次花費 US$' + spent.toFixed(4);
+  return { text: (j.choices?.[0]?.message?.content || '（沒有內容）').trim(), cost };
+}
+
+async function turn(m, others, extra) {
+  typing(m.name + ' 正在打字…');
+  const sys = `${cfg.sys}\n你的名字是「${m.name}」。群組裡的其他 AI：${others.join('、') || '無'}。只寫你自己的發言，不要加名字前綴。${extra || ''}`;
+  try {
+    const a = await ask(m.id, sys, '目前的對話：\n\n' + transcript() + `\n\n輪到你（${m.name}）發言。`);
+    push({ who: m.name, text: a.text.replace(/^【[^】]*】\s*/, ''), cost: a.cost });
+  } catch (e) {
+    if (e.name === 'AbortError') throw e;
+    push({ who: m.name, text: '（這次沒回應：' + e.message + '）', cost: null });
+  }
+}
+
+async function run(q) {
+  const active = cfg.models.filter(m => m.on && m.id.trim());
+  const tag = q.match(/^@(\S+)/);
+  let who = active;
+  if (tag) { const t = active.filter(m => m.name.toLowerCase() === tag[1].toLowerCase()); if (t.length) who = t; }
+  if (!who.length) { alertBox('先在設定勾選至少一個 AI'); return; }
+  push({ who: 'me', text: q });
+  ctrl = new AbortController(); $('send').disabled = true; $('stop').hidden = false;
+  const names = who.map(m => m.name);
+  try {
+    if (cfg.mode === 'par' && who.length > 1) {
+      typing(names.join('、') + ' 正在想…');
+      const snap = transcript();
+      const res = await Promise.all(who.map(m => ask(m.id,
+        `${cfg.sys}\n你的名字是「${m.name}」。這輪大家各自回答，看不到彼此。只寫你自己的發言。`,
+        '目前的對話：\n\n' + snap).then(a => ({ m, a })).catch(e => ({ m, e }))));
+      for (const x of res) push(x.a ? { who: x.m.name, text: x.a.text, cost: x.a.cost } : { who: x.m.name, text: '（這次沒回應：' + x.e.message + '）', cost: null });
+      await turn({ name: '總結', id: who[0].id }, names, '你是主持人，整理上面各 AI 這輪的回答：哪裡一樣、哪裡不同，最後給一句建議。');
+    } else {
+      const rounds = tag ? 1 : Number(cfg.rounds) || 1;
+      for (let r = 0; r < rounds; r++)
+        for (const m of who) await turn(m, names.filter(n => n !== m.name));
+    }
+  } catch (e) { if (e.name !== 'AbortError') push({ who: '系統', text: e.message, cost: null }); }
+  typing(''); ctrl = null; $('send').disabled = false; $('stop').hidden = true;
+}
+
+function alertBox(t) { push({ who: '系統', text: t, cost: null }); }
+
+function drawModels() {
+  $('models').innerHTML = cfg.models.map((m, i) => `<div class="row">
+    <input type="checkbox" data-i="${i}" data-k="on" ${m.on ? 'checked' : ''} aria-label="使用 ${esc(m.name)}">
+    <input data-i="${i}" data-k="name" value="${esc(m.name)}" aria-label="名字">
+    <input data-i="${i}" data-k="id" value="${esc(m.id)}" aria-label="模型代號" autocapitalize="off" spellcheck="false">
+    <button class="ghost" type="button" data-del="${i}" aria-label="移除">×</button></div>`).join('');
+}
+function openSet() {
+  $('key').value = cfg.key; $('mode').value = cfg.mode; $('rounds').value = cfg.rounds; $('sys').value = cfg.sys;
+  drawModels(); $('note').textContent = ''; $('set').classList.add('open');
+}
+function saveSet() {
+  cfg.key = $('key').value.trim(); cfg.mode = $('mode').value; cfg.rounds = $('rounds').value; cfg.sys = $('sys').value.trim() || DEF.sys;
+  save('mai.cfg', cfg);
+}
+
+$('models').addEventListener('input', e => {
+  const i = e.target.dataset.i, k = e.target.dataset.k; if (i == null) return;
+  cfg.models[i][k] = k === 'on' ? e.target.checked : e.target.value;
+});
+$('models').addEventListener('click', e => {
+  const d = e.target.dataset.del; if (d == null) return;
+  cfg.models.splice(Number(d), 1); drawModels();
+});
+$('addM').onclick = () => { cfg.models.push({ on: true, name: 'AI' + (cfg.models.length + 1), id: '' }); drawModels(); };
+$('freeM').onclick = () => { cfg.models = FREE.map(m => ({ ...m })); drawModels(); };
+$('paidM').onclick = () => { cfg.models = PAID.map(m => ({ ...m })); drawModels(); };
+$('openSet').onclick = openSet;
+$('done').onclick = () => { saveSet(); $('set').classList.remove('open'); render(); };
+$('clear').onclick = () => { log = []; save('mai.log', log); spent = 0; $('spent').textContent = '本次花費 US$0.0000'; $('note').textContent = '對話已清空。'; render(); };
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(transcript()); $('note').textContent = '已複製最近的對話。'; }
+  catch { $('note').textContent = '這個瀏覽器不讓我複製，可以長按對話自己選。'; }
+};
+$('stop').onclick = () => ctrl?.abort();
+$('f').addEventListener('submit', e => {
+  e.preventDefault();
+  const q = $('q').value.trim(); if (!q || ctrl) return;
+  if (!cfg.key) { openSet(); $('note').textContent = '先貼上 OpenRouter 金鑰。'; return; }
+  $('q').value = ''; run(q);
+});
+$('q').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('f').requestSubmit(); } });
+
+render();
+}
+</script>
+</body>
+</html>
